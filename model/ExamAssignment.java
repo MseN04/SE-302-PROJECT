@@ -14,7 +14,7 @@ public class ExamAssignment implements Serializable {
     public ExamAssignment(Course course, ExamSlot slot, List<Classroom> classrooms) {}
     private void distributeStudentsToRooms() {}
     public Course getCourse() { return null; }
-    public ExamSlot getSlot() { return null; }
+    public model.ExamSlot getSlot() { return null; }
     public List<Classroom> getAssignedClassrooms() { return null; }
     public String getClassroomNamesFormatted() { return null; }
     public String getRoomForStudent(String studentId) { return null; }

@@ -1,4 +1,4 @@
-package service;
+package sevice;
 
 import model.ExamSchedule;
 import java.io.File;
