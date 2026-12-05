@@ -1,4 +1,4 @@
-package sevice;
+package service;
 
 import model.Classroom;
 import model.Course;
