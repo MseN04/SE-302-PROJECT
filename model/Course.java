@@ -6,10 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-/**
- - Represents a university course whose exam must be scheduled.
- - Author: Furkan Bayrak (SE 302 - Team #7)
- */
+
 public class Course implements Serializable {
     private static final long serialVersionUID = 1L;
 
