@@ -126,10 +126,58 @@ public class MainFrame extends JFrame {
         statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         add(statusLabel, BorderLayout.SOUTH);
     }
-    private JPanel createClassroomPanel() { return null; }
-    private JPanel createStudentPanel() { return null; }
-    private JPanel createCoursePanel() { return null; }
-    private JPanel createDayPanel() { return null; }
+    private JPanel createClassroomPanel() {
+        JPanel panel = new JPanel(new BorderLayout(6, 6));
+        JPanel filter = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        classroomSelector = new JComboBox<>();
+        classroomSelector.addActionListener(e -> refreshClassroomTable());
+        filter.add(new JLabel("Select Classroom:"));
+        filter.add(classroomSelector);
+
+        classroomTableModel = new DefaultTableModel(new String[]{"Day", "Time Slot", "Course Code", "Course Name", "Enrolled"}, 0);
+        panel.add(filter, BorderLayout.NORTH);
+        panel.add(new JScrollPane(new JTable(classroomTableModel)), BorderLayout.CENTER);
+        return panel;
+    }
+
+    private JPanel createStudentPanel() {
+        JPanel panel = new JPanel(new BorderLayout(6, 6));
+        JPanel filter = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        studentSelector = new JComboBox<>();
+        studentSelector.addActionListener(e -> refreshStudentTable());
+        filter.add(new JLabel("Select Student:"));
+        filter.add(studentSelector);
+
+        studentTableModel = new DefaultTableModel(new String[]{"Day", "Time Slot", "Course Code", "Course Name", "Assigned Room"}, 0);
+        panel.add(filter, BorderLayout.NORTH);
+        panel.add(new JScrollPane(new JTable(studentTableModel)), BorderLayout.CENTER);
+        return panel;
+    }
+    private JPanel createCoursePanel() {JPanel panel = new JPanel(new BorderLayout(6, 6));
+        JPanel filter = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        courseSelector = new JComboBox<>();
+        courseSelector.addActionListener(e -> refreshCourseTable());
+        filter.add(new JLabel("Select Course:"));
+        filter.add(courseSelector);
+
+        courseTableModel = new DefaultTableModel(new String[]{"Course Code", "Course Name", "Day", "Time Slot", "Classroom(s)", "Students"}, 0);
+        panel.add(filter, BorderLayout.NORTH);
+        panel.add(new JScrollPane(new JTable(courseTableModel)), BorderLayout.CENTER);
+        return panel;
+    }
+    private JPanel createDayPanel() {
+        JPanel panel = new JPanel(new BorderLayout(6, 6));
+        JPanel filter = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        daySelector = new JComboBox<>();
+        daySelector.addActionListener(e -> refreshDayTable());
+        filter.add(new JLabel("Select Exam Day:"));
+        filter.add(daySelector);
+
+        dayTableModel = new DefaultTableModel(new String[]{"Time Slot", "Course Code", "Course Name", "Classroom(s)", "Enrolled"}, 0);
+        panel.add(filter, BorderLayout.NORTH);
+        panel.add(new JScrollPane(new JTable(dayTableModel)), BorderLayout.CENTER);
+        return panel;
+    }
     private void handleImportCsv() {}
     private void handleGenerateSchedule() {}
     private void handleSaveSchedule() {}
