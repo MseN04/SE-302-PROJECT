@@ -36,6 +36,15 @@ public class ExamAssignment implements Serializable {
             }
         }
     }
+    public int getStudentCountInRoom(String roomId) {
+        int count = 0;
+        for (String assignedRoom : studentRoomMap.values()) {
+            if (assignedRoom.equals(roomId)) {
+                count++;
+            }
+        }
+        return count;
+    }
 
     public Course getCourse() {
         return course;

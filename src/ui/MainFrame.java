@@ -211,7 +211,14 @@ public class MainFrame extends JFrame {
 
         courseTableModel = new DefaultTableModel(new String[]{"Course Code", "Course Name", "Day", "Time Slot", "Classroom(s)", "Students"}, 0);
         panel.add(filter, BorderLayout.NORTH);
-        panel.add(new JScrollPane(new JTable(courseTableModel)), BorderLayout.CENTER);
+        JTable courseTable = new JTable(courseTableModel);
+        courseTable.getColumnModel().getColumn(0).setPreferredWidth(100); // Course Code
+        courseTable.getColumnModel().getColumn(1).setPreferredWidth(120); // Course Name
+        courseTable.getColumnModel().getColumn(2).setPreferredWidth(65);  // Day
+        courseTable.getColumnModel().getColumn(3).setPreferredWidth(105); // Time Slot
+        courseTable.getColumnModel().getColumn(4).setPreferredWidth(380); // Classroom(s)
+        courseTable.getColumnModel().getColumn(5).setPreferredWidth(70);  // Students
+        panel.add(new JScrollPane(courseTable), BorderLayout.CENTER);
         return panel;
     }
 
@@ -484,7 +491,7 @@ public class MainFrame extends JFrame {
                     a.getSlot().getTimeLabel(),
                     a.getCourse().getCourseCode(),
                     a.getCourse().getCourseName(),
-                    a.getCourse().getEnrollmentCount()
+                    a.getStudentCountInRoom(roomId) + " / " + a.getCourse().getEnrollmentCount()
             });
         }
     }
