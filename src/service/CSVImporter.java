@@ -15,10 +15,10 @@ import java.util.Map;
 public class CSVImporter {
 
     public static class ImportResult {
-        public Map<String, Course> courses;
-        public Map<String, Student> students;
-        public Map<String, Classroom> classrooms;
-        public List<String> warnings;
+        public Map<String, Course> courses = new LinkedHashMap<>();
+        public Map<String, Student> students = new LinkedHashMap<>();
+        public Map<String, Classroom> classrooms = new LinkedHashMap<>();
+        public List<String> warnings = new ArrayList<>();
 
         public boolean hasErrorsOrWarnings() {
             return !warnings.isEmpty();
