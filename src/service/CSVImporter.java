@@ -68,7 +68,7 @@ public class CSVImporter {
         if (lineNum != 1) return false;
         String up = line.toUpperCase(Locale.ROOT);
         if (up.startsWith("ALL OF")) return true;
-        if (line.matches(".\\d.")) return false;
+        if (line.matches(".*\\d.*")) return false;
         return up.contains("COURSE") || up.contains("STUDENT")
                 || up.contains("ROOM") || up.contains("CAPACITY")
                 || up.contains("NAME") || up.contains("ID");
