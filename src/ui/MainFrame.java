@@ -12,7 +12,12 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
+import javax.swing.event.DocumentEvent;
 
+
+import javax.swing.event.DocumentListener;
+import java.util.*;
+import java.util.List;
 public class MainFrame extends JFrame {
     private final CSVImporter csvImporter = new CSVImporter();
     private final ConstraintManager constraintManager = new ConstraintManager();
@@ -31,6 +36,9 @@ public class MainFrame extends JFrame {
     private JComboBox<String> classroomSelector;
     private DefaultTableModel classroomTableModel;
     private JComboBox<String> studentSelector;
+    private JTextField studentSearchField;
+    private final List<String> allStudentItems = new ArrayList<>();
+
     private DefaultTableModel studentTableModel;
     private JComboBox<String> courseSelector;
     private DefaultTableModel courseTableModel;
@@ -46,6 +54,7 @@ public class MainFrame extends JFrame {
         initMenuBar();
         initLayout();
     }
+
     private void initMenuBar() {
         JMenuBar menuBar = new JMenuBar();
 
@@ -86,6 +95,7 @@ public class MainFrame extends JFrame {
         menuBar.add(helpMenu);
         setJMenuBar(menuBar);
     }
+
     private void initLayout() {
         setLayout(new BorderLayout(8, 8));
 
@@ -130,6 +140,7 @@ public class MainFrame extends JFrame {
         statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         add(statusLabel, BorderLayout.SOUTH);
     }
+
     private JPanel createClassroomPanel() {
         JPanel panel = new JPanel(new BorderLayout(6, 6));
         JPanel filter = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -147,8 +158,34 @@ public class MainFrame extends JFrame {
     private JPanel createStudentPanel() {
         JPanel panel = new JPanel(new BorderLayout(6, 6));
         JPanel filter = new JPanel(new FlowLayout(FlowLayout.LEFT));
+
+        studentSearchField = new JTextField(15);
+        studentSearchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                filterStudentSelector();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                filterStudentSelector();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                filterStudentSelector();
+            }
+        });
+
+        JButton clearBtn = new JButton("Clear");
+        clearBtn.addActionListener(e -> studentSearchField.setText(""));
+
         studentSelector = new JComboBox<>();
         studentSelector.addActionListener(e -> refreshStudentTable());
+
+        filter.add(new JLabel("Search Student (ID/Name):"));
+        filter.add(studentSearchField);
+        filter.add(clearBtn);
         filter.add(new JLabel("Select Student:"));
         filter.add(studentSelector);
 
@@ -157,7 +194,9 @@ public class MainFrame extends JFrame {
         panel.add(new JScrollPane(new JTable(studentTableModel)), BorderLayout.CENTER);
         return panel;
     }
-    private JPanel createCoursePanel() {JPanel panel = new JPanel(new BorderLayout(6, 6));
+
+    private JPanel createCoursePanel() {
+        JPanel panel = new JPanel(new BorderLayout(6, 6));
         JPanel filter = new JPanel(new FlowLayout(FlowLayout.LEFT));
         courseSelector = new JComboBox<>();
         courseSelector.addActionListener(e -> refreshCourseTable());
@@ -169,6 +208,7 @@ public class MainFrame extends JFrame {
         panel.add(new JScrollPane(new JTable(courseTableModel)), BorderLayout.CENTER);
         return panel;
     }
+
     private JPanel createDayPanel() {
         JPanel panel = new JPanel(new BorderLayout(6, 6));
         JPanel filter = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -182,32 +222,36 @@ public class MainFrame extends JFrame {
         panel.add(new JScrollPane(new JTable(dayTableModel)), BorderLayout.CENTER);
         return panel;
     }
+
     private void handleImportCsv() {
         JFileChooser chooser = new JFileChooser(".");
         chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        chooser.setDialogTitle("Select Folder Containing courses.csv, students.csv, classrooms.csv, attendance.csv");
+        chooser.setDialogTitle("Select Folder Containing courses, students, classrooms, and attendance CSV files");
 
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
 
         File folder = chooser.getSelectedFile();
-        File coursesFile = new File(folder, "courses.csv");
-        File studentsFile = new File(folder, "students.csv");
-        File classroomsFile = new File(folder, "classrooms.csv");
-        File attendanceFile = new File(folder, "attendance.csv");
+        File coursesFile = findCsvFile(folder, "courses.csv", "course");
+        File studentsFile = findCsvFile(folder, "students.csv", "student");
+        File classroomsFile = findCsvFile(folder, "classrooms.csv", "room");
+        File attendanceFile = findCsvFile(folder, "attendance.csv", "attendance");
 
-        if (!coursesFile.exists() || !studentsFile.exists() || !classroomsFile.exists() || !attendanceFile.exists()) {
+        if (coursesFile == null || studentsFile == null || classroomsFile == null || attendanceFile == null) {
             JOptionPane.showMessageDialog(this,
                     "Missing one or more required CSV files in selected folder:\n" +
-                            "courses.csv, students.csv, classrooms.csv, attendance.csv",
+                            "courses, students, classrooms, attendance (.csv)",
                     "CSV Import Error (FR 16)", JOptionPane.ERROR_MESSAGE);
             return;
         }
 
         try {
             currentData = csvImporter.importAll(coursesFile, studentsFile, classroomsFile, attendanceFile);
+            currentSchedule = null;
+            daySelector.removeAllItems();
             populateSelectorsFromData();
+            refreshAllViews();
 
             if (currentData.hasErrorsOrWarnings()) {
                 JOptionPane.showMessageDialog(this,
@@ -223,53 +267,65 @@ public class MainFrame extends JFrame {
                     "Import Error", JOptionPane.ERROR_MESSAGE);
         }
     }
-    private void handleGenerateSchedule() {
-        if (currentData == null || currentData.courses.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Please import CSV data first.",
-                    "No Data", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        int totalDays = (Integer) daysSpinner.getValue();
-        int slotsPerDay = (Integer) slotsPerDaySpinner.getValue();
-        constraintManager.setEnforceNoConsecutiveSlots(noConsecutiveCheckBox.isSelected());
+        private void handleGenerateSchedule () {
+            if (currentData == null || currentData.courses.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Please import CSV data first.",
+                        "No Data", JOptionPane.WARNING_MESSAGE);
+                return;
 
-        Set<Integer> blocked = new HashSet<>();
-        String rawBlocked = blockedDaysField.getText().trim();
-        if (!rawBlocked.isEmpty()) {
-            for (String token : rawBlocked.split(",")) {
-                try {
-                    blocked.add(Integer.parseInt(token.trim()));
-                } catch (NumberFormatException ignored) {
+            }
+            int totalDays = (Integer) daysSpinner.getValue();
+            int slotsPerDay = (Integer) slotsPerDaySpinner.getValue();
+            constraintManager.setEnforceNoConsecutiveSlots(noConsecutiveCheckBox.isSelected());
+
+            Set<Integer> blocked = new HashSet<>();
+            String rawBlocked = blockedDaysField.getText().trim();
+            if (!rawBlocked.isEmpty()) {
+                for (String token : rawBlocked.split(",")) {
+                    try {
+                        blocked.add(Integer.parseInt(token.trim()));
+                    } catch (NumberFormatException ignored) {
+                    }
                 }
             }
-        }
-        constraintManager.setBlockedDays(blocked);
+            constraintManager.setBlockedDays(blocked);
 
-        try {
-            long start = System.currentTimeMillis();
-            currentSchedule = scheduleGenerator.generate(
-                    new ArrayList<>(currentData.courses.values()),
-                    new ArrayList<>(currentData.classrooms.values()),
-                    totalDays, slotsPerDay, constraintManager
-            );
-            long elapsed = System.currentTimeMillis() - start;
+            try {
+                long start = System.currentTimeMillis();
+                currentSchedule = scheduleGenerator.generate(
+                        new ArrayList<>(currentData.courses.values()),
+                        new ArrayList<>(currentData.classrooms.values()),
+                        totalDays, slotsPerDay, constraintManager
+                );
+                long elapsed = System.currentTimeMillis() - start;
 
-            daySelector.removeAllItems();
-            for (int d = 1; d <= totalDays; d++) {
-                daySelector.addItem("Day " + d);
+                daySelector.removeAllItems();
+                for (int d = 1; d <= totalDays; d++) {
+                    daySelector.addItem("Day " + d);
+                }
+                refreshAllViews();
+
+                statusLabel.setText(currentSchedule.getGenerationNote() + " (" + elapsed + " ms)");
+                if (currentSchedule.isRelaxedConstraintsUsed()) {
+                    JOptionPane.showMessageDialog(this, currentSchedule.getGenerationNote(),
+                            "Constraint Relaxation Applied", JOptionPane.INFORMATION_MESSAGE);
+                }
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(),
+                        "Schedule Generation Failed", JOptionPane.ERROR_MESSAGE);
             }
-            refreshAllViews();
-
-            statusLabel.setText(currentSchedule.getGenerationNote() + " (" + elapsed + " ms)");
-            if (currentSchedule.isRelaxedConstraintsUsed()) {
-                JOptionPane.showMessageDialog(this, currentSchedule.getGenerationNote(),
-                        "Constraint Relaxation Applied", JOptionPane.INFORMATION_MESSAGE);
-            }
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(),
-                    "Schedule Generation Failed", JOptionPane.ERROR_MESSAGE);
         }
+
+
+    private File findCsvFile(File folder, String exactName, String keyword) {
+        File exact = new File(folder, exactName);
+        if (exact.exists()) return exact;
+
+        File[] files = folder.listFiles((dir, name) ->
+                name.toLowerCase().endsWith(".csv") && name.toLowerCase().contains(keyword));
+        return (files != null && files.length > 0) ? files[0] : null;
     }
+
     private void handleSaveSchedule() {
         if (currentSchedule == null) {
             JOptionPane.showMessageDialog(this, "No generated schedule to save.",
@@ -287,37 +343,41 @@ public class MainFrame extends JFrame {
             }
         }
     }
-    private void handleLoadSchedule() {
-        JFileChooser chooser = new JFileChooser(".");
-        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-            try {
-                currentSchedule = scheduleStorage.loadSchedule(chooser.getSelectedFile());
-                daySelector.removeAllItems();
-                for (int d = 1; d <= currentSchedule.getTotalDays(); d++) {
-                    daySelector.addItem("Day " + d);
+        private void handleLoadSchedule() {
+            JFileChooser chooser = new JFileChooser(".");
+            if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+                try {
+                    currentSchedule = scheduleStorage.loadSchedule(chooser.getSelectedFile());
+                    populateSelectorsFromSchedule();
+                    refreshAllViews();
+                    statusLabel.setText("Schedule loaded from " + chooser.getSelectedFile().getName());
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "Error loading schedule: " + ex.getMessage(),
+                            "Load Error", JOptionPane.ERROR_MESSAGE);
                 }
-                refreshAllViews();
-                statusLabel.setText("Schedule loaded from " + chooser.getSelectedFile().getName());
-            } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "Error loading schedule: " + ex.getMessage(),
-                        "Load Error", JOptionPane.ERROR_MESSAGE);
             }
         }
-    }
+
     private void populateSelectorsFromData() {
         classroomSelector.removeAllItems();
         for (Classroom c : currentData.classrooms.values()) {
             classroomSelector.addItem(c.getRoomId());
         }
-        studentSelector.removeAllItems();
+
+        allStudentItems.clear();
         for (Student s : currentData.students.values()) {
-            studentSelector.addItem(s.getStudentId() + " - " + s.getFullName());
+            allStudentItems.add(s.getStudentId() + " - " + s.getFullName());
         }
+        studentSearchField.setText("");
+        filterStudentSelector();
+
         courseSelector.removeAllItems();
         for (Course c : currentData.courses.values()) {
             courseSelector.addItem(c.getCourseCode());
         }
     }
+
+
     private void refreshAllViews() {
         refreshClassroomTable();
         refreshStudentTable();
@@ -338,6 +398,53 @@ public class MainFrame extends JFrame {
             });
         }
     }
+    private void populateSelectorsFromSchedule() {
+        Set<String> rooms = new TreeSet<>();
+        Set<String> students = new TreeSet<>();
+        Set<String> courses = new TreeSet<>();
+
+        for (ExamAssignment a : currentSchedule.getAllAssignments()) {
+            courses.add(a.getCourse().getCourseCode());
+            for (Classroom c : a.getAssignedClassrooms()) {
+                rooms.add(c.getRoomId());
+            }
+            for (String studentId : a.getCourse().getEnrolledStudentIds()) {
+                if (currentData != null && currentData.students.containsKey(studentId)) {
+                    Student s = currentData.students.get(studentId);
+                    students.add(s.getStudentId() + " - " + s.getFullName());
+                } else {
+                    students.add(studentId);
+                }
+            }
+        }
+
+        classroomSelector.removeAllItems();
+        for (String r : rooms) classroomSelector.addItem(r);
+
+        allStudentItems.clear();
+        allStudentItems.addAll(students);
+        studentSearchField.setText("");
+        filterStudentSelector();
+
+        courseSelector.removeAllItems();
+        for (String c : courses) courseSelector.addItem(c);
+
+        daySelector.removeAllItems();
+        for (int d = 1; d <= currentSchedule.getTotalDays(); d++) {
+            daySelector.addItem("Day " + d);
+        }
+    }
+    private void filterStudentSelector() {
+        String query = studentSearchField.getText().trim().toLowerCase();
+        studentSelector.removeAllItems();
+        for (String item : allStudentItems) {
+            if (query.isEmpty() || item.toLowerCase().contains(query)) {
+                studentSelector.addItem(item);
+            }
+        }
+        refreshStudentTable();
+    }
+
     private void refreshStudentTable() {
         studentTableModel.setRowCount(0);
         if (currentSchedule == null || studentSelector.getSelectedItem() == null) return;
