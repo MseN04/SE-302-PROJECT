@@ -431,6 +431,12 @@ public class MainFrame extends JFrame {
                 }
             }
         }
+    private String formatStudentLabel(Student s) {
+        if (s.getFullName() == null || s.getFullName().isEmpty() || s.getStudentId().equals(s.getFullName())) {
+            return s.getStudentId();
+        }
+        return s.getStudentId() + " - " + s.getFullName();
+    }
 
     private void populateSelectorsFromData() {
         classroomSelector.removeAllItems();
@@ -440,7 +446,7 @@ public class MainFrame extends JFrame {
 
         allStudentItems.clear();
         for (Student s : currentData.students.values()) {
-            allStudentItems.add(s.getStudentId() + " - " + s.getFullName());
+            allStudentItems.add(formatStudentLabel(s));
         }
         studentSearchField.setText("");
         filterStudentSelector();
@@ -485,7 +491,7 @@ public class MainFrame extends JFrame {
             for (String studentId : a.getCourse().getEnrolledStudentIds()) {
                 if (currentData != null && currentData.students.containsKey(studentId)) {
                     Student s = currentData.students.get(studentId);
-                    students.add(s.getStudentId() + " - " + s.getFullName());
+                    students.add(formatStudentLabel(s));
                 } else {
                     students.add(studentId);
                 }
