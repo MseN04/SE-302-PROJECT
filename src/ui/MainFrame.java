@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import javax.swing.event.DocumentEvent;
+import java.util.concurrent.ExecutionException;
 
 
 import javax.swing.event.DocumentListener;
@@ -23,9 +24,14 @@ public class MainFrame extends JFrame {
     private final ConstraintManager constraintManager = new ConstraintManager();
     private final ScheduleGenerator scheduleGenerator = new ScheduleGenerator();
     private final ScheduleStorage scheduleStorage = new ScheduleStorage();
+    private ExamSchedule currentSchedule;
 
     private CSVImporter.ImportResult currentData;
-    private ExamSchedule currentSchedule;
+    private JButton importBtn;
+    private JButton generateBtn;
+    private JMenuItem importItem;
+    private JMenuItem generateItem;
+
 
     private JSpinner daysSpinner;
     private JSpinner slotsPerDaySpinner;
@@ -59,7 +65,7 @@ public class MainFrame extends JFrame {
         JMenuBar menuBar = new JMenuBar();
 
         JMenu fileMenu = new JMenu("File");
-        JMenuItem importItem = new JMenuItem("Import / Re-import CSV Files...");
+         importItem = new JMenuItem("Import / Re-import CSV Files...");
         importItem.addActionListener(e -> handleImportCsv());
         JMenuItem saveItem = new JMenuItem("Save Schedule...");
         saveItem.addActionListener(e -> handleSaveSchedule());
@@ -76,7 +82,7 @@ public class MainFrame extends JFrame {
         fileMenu.add(exitItem);
 
         JMenu scheduleMenu = new JMenu("Schedule");
-        JMenuItem generateItem = new JMenuItem("Generate Exam Schedule");
+       generateItem = new JMenuItem("Generate Exam Schedule");
         generateItem.addActionListener(e -> handleGenerateSchedule());
         scheduleMenu.add(generateItem);
 
@@ -103,7 +109,7 @@ public class MainFrame extends JFrame {
         JPanel topPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 8));
         topPanel.setBorder(BorderFactory.createTitledBorder("Exam Period & Constraints Configuration"));
 
-        JButton importBtn = new JButton("Import / Re-import CSVs");
+        importBtn = new JButton("Import / Re-import CSVs");
         importBtn.addActionListener(e -> handleImportCsv());
 
         daysSpinner = new JSpinner(new SpinnerNumberModel(5, 1, 30, 1));
@@ -112,7 +118,7 @@ public class MainFrame extends JFrame {
         blockedDaysField = new JTextField("", 6);
         blockedDaysField.setToolTipText("Optional comma-separated day numbers to exclude (e.g., 3)");
 
-        JButton generateBtn = new JButton("Generate Schedule");
+        generateBtn = new JButton("Generate Schedule");
         generateBtn.addActionListener(e -> handleGenerateSchedule());
 
         topPanel.add(importBtn);
@@ -254,10 +260,15 @@ public class MainFrame extends JFrame {
             refreshAllViews();
 
             if (currentData.hasErrorsOrWarnings()) {
-                JOptionPane.showMessageDialog(this,
-                        "Imported with warnings:\n" + String.join("\n", currentData.warnings),
-                        "CSV Validation Warnings (FR 16)", JOptionPane.WARNING_MESSAGE);
+                JTextArea textArea = new JTextArea(String.join("\n", currentData.warnings), 14, 52);
+                textArea.setEditable(false);
+                textArea.setLineWrap(true);
+                textArea.setWrapStyleWord(true);
+                JOptionPane.showMessageDialog(this, new JScrollPane(textArea),
+                        "CSV Validation Warnings (" + currentData.warnings.size() + ")",
+                        JOptionPane.WARNING_MESSAGE);
             }
+
 
             statusLabel.setText("Loaded " + currentData.courses.size() + " courses, "
                     + currentData.students.size() + " students, "
@@ -267,55 +278,118 @@ public class MainFrame extends JFrame {
                     "Import Error", JOptionPane.ERROR_MESSAGE);
         }
     }
-        private void handleGenerateSchedule () {
-            if (currentData == null || currentData.courses.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Please import CSV data first.",
-                        "No Data", JOptionPane.WARNING_MESSAGE);
-                return;
+    private void handleGenerateSchedule() {
+        if (currentData == null || currentData.courses.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Please import CSV data first.",
+                    "No Data", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
 
-            }
-            int totalDays = (Integer) daysSpinner.getValue();
-            int slotsPerDay = (Integer) slotsPerDaySpinner.getValue();
-            constraintManager.setEnforceNoConsecutiveSlots(noConsecutiveCheckBox.isSelected());
+        int totalDays = (Integer) daysSpinner.getValue();
+        int slotsPerDay = (Integer) slotsPerDaySpinner.getValue();
+        constraintManager.setEnforceNoConsecutiveSlots(noConsecutiveCheckBox.isSelected());
 
-            Set<Integer> blocked = new HashSet<>();
-            String rawBlocked = blockedDaysField.getText().trim();
-            if (!rawBlocked.isEmpty()) {
-                for (String token : rawBlocked.split(",")) {
-                    try {
-                        blocked.add(Integer.parseInt(token.trim()));
-                    } catch (NumberFormatException ignored) {
+        Set<Integer> blocked = new HashSet<>();
+        String rawBlocked = blockedDaysField.getText().trim();
+        if (!rawBlocked.isEmpty()) {
+            for (String token : rawBlocked.split(",")) {
+                String trimmed = token.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                try {
+                    int day = Integer.parseInt(trimmed);
+                    if (day < 1 || day > totalDays) {
+                        JOptionPane.showMessageDialog(this,
+                                "Blocked day '" + day + "' is out of range (must be between 1 and " + totalDays + ").",
+                                "Invalid Blocked Days", JOptionPane.WARNING_MESSAGE);
+                        return;
                     }
+                    blocked.add(day);
+                } catch (NumberFormatException ex) {
+                    JOptionPane.showMessageDialog(this,
+                            "Invalid value '" + trimmed + "' in Blocked Days. Use comma-separated day numbers (e.g., 2, 4).",
+                            "Invalid Blocked Days", JOptionPane.WARNING_MESSAGE);
+                    return;
                 }
-            }
-            constraintManager.setBlockedDays(blocked);
-
-            try {
-                long start = System.currentTimeMillis();
-                currentSchedule = scheduleGenerator.generate(
-                        new ArrayList<>(currentData.courses.values()),
-                        new ArrayList<>(currentData.classrooms.values()),
-                        totalDays, slotsPerDay, constraintManager
-                );
-                long elapsed = System.currentTimeMillis() - start;
-
-                daySelector.removeAllItems();
-                for (int d = 1; d <= totalDays; d++) {
-                    daySelector.addItem("Day " + d);
-                }
-                refreshAllViews();
-
-                statusLabel.setText(currentSchedule.getGenerationNote() + " (" + elapsed + " ms)");
-                if (currentSchedule.isRelaxedConstraintsUsed()) {
-                    JOptionPane.showMessageDialog(this, currentSchedule.getGenerationNote(),
-                            "Constraint Relaxation Applied", JOptionPane.INFORMATION_MESSAGE);
-                }
-            } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(),
-                        "Schedule Generation Failed", JOptionPane.ERROR_MESSAGE);
             }
         }
 
+        if (blocked.size() >= totalDays) {
+            JOptionPane.showMessageDialog(this,
+                    "All exam days are blocked. Please remove at least one blocked day or increase Days.",
+                    "Invalid Blocked Days", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        constraintManager.setBlockedDays(blocked);
+
+        setBusy(true);
+        statusLabel.setText("Generating schedule, please wait...");
+
+        List<Course> coursesCopy = new ArrayList<>(currentData.courses.values());
+        List<Classroom> classroomsCopy = new ArrayList<>(currentData.classrooms.values());
+        long start = System.currentTimeMillis();
+
+        SwingWorker<ExamSchedule, Void> worker = new SwingWorker<ExamSchedule, Void>() {
+            @Override
+            protected ExamSchedule doInBackground() throws Exception {
+                return scheduleGenerator.generate(coursesCopy, classroomsCopy, totalDays, slotsPerDay, constraintManager);
+            }
+
+            @Override
+            protected void done() {
+                setBusy(false);
+                long elapsed = System.currentTimeMillis() - start;
+                try {
+                    currentSchedule = get();
+                    daySelector.removeAllItems();
+                    for (int d = 1; d <= totalDays; d++) {
+                        daySelector.addItem("Day " + d);
+                    }
+                    refreshAllViews();
+
+                    statusLabel.setText(currentSchedule.getGenerationNote() + " (" + elapsed + " ms)");
+                    if (currentSchedule.isRelaxedConstraintsUsed()) {
+                        JOptionPane.showMessageDialog(MainFrame.this, currentSchedule.getGenerationNote(),
+                                "Constraint Relaxation Applied", JOptionPane.INFORMATION_MESSAGE);
+                    }
+                } catch (ExecutionException ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    statusLabel.setText("Schedule generation failed (" + elapsed + " ms).");
+
+                    if (totalDays < 30) {
+                        int choice = JOptionPane.showConfirmDialog(MainFrame.this,
+                                cause.getMessage() + "\n\nSuggestions: Increase Days, increase Slots/Day, or remove Blocked Days.\n"
+                                        + "Would you like to increase Days to " + (totalDays + 1) + " and retry now?",
+                                "Schedule Generation Failed",
+                                JOptionPane.YES_NO_OPTION,
+                                JOptionPane.ERROR_MESSAGE);
+                        if (choice == JOptionPane.YES_OPTION) {
+                            daysSpinner.setValue(totalDays + 1);
+                            handleGenerateSchedule();
+                        }
+                    } else {
+                        JOptionPane.showMessageDialog(MainFrame.this,
+                                cause.getMessage() + "\n\nPlease increase Slots/Day or adjust constraints.",
+                                "Schedule Generation Failed", JOptionPane.ERROR_MESSAGE);
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    statusLabel.setText("Schedule generation was interrupted.");
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void setBusy(boolean busy) {
+        importBtn.setEnabled(!busy);
+        generateBtn.setEnabled(!busy);
+        importItem.setEnabled(!busy);
+        generateItem.setEnabled(!busy);
+        setCursor(busy ? Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR) : Cursor.getDefaultCursor());
+    }
 
     private File findCsvFile(File folder, String exactName, String keyword) {
         File exact = new File(folder, exactName);
