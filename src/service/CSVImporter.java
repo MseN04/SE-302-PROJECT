@@ -131,6 +131,71 @@ public class CSVImporter {
     }
 
     private void parseAttendance(File file, ImportResult result) throws IOException {
+        int lineNum = 0;
+        String currentCourseCode = null;
 
+        for (String line : readLines(file)) {
+            lineNum++;
+            if (line.isEmpty() || isHeader(line, lineNum)) continue;
+
+            if (line.startsWith("\"[") && line.endsWith("]\"")) {
+                line = line.substring(1, line.length() - 1).trim();
+            }
+
+            if (line.startsWith("[") && line.endsWith("]")) {
+                if (currentCourseCode == null) {
+                    result.warnings.add("attendance.csv line " + lineNum + ": Student list found without a preceding course code.");
+                    continue;
+                }
+                Course course = result.courses.get(currentCourseCode);
+                if (course == null) {
+                    result.warnings.add("attendance.csv line " + lineNum + ": Unknown course code '" + currentCourseCode + "'.");
+                    continue;
+                }
+                String inner = line.substring(1, line.length() - 1).trim();
+                if (inner.isEmpty()) continue;
+
+                for (String rawId : inner.split(",")) {
+                    String studentId = rawId.replace("'", "").replace("\"", "").trim();
+                    if (studentId.isEmpty()) continue;
+                    Student student = result.students.get(studentId);
+                    if (student == null) {
+                        result.warnings.add("attendance.csv line " + lineNum + ": Unknown student ID '" + studentId + "'.");
+                        continue;
+                    }
+                    student.addCourse(currentCourseCode);
+                    course.addStudent(studentId);
+                }
+                continue;
+            }
+
+            if (!line.contains(",") && !line.contains(";")) {
+                currentCourseCode = line;
+                continue;
+            }
+
+            String[] parts = line.split("[,;]");
+            if (parts.length < 2) {
+                result.warnings.add("attendance.csv line " + lineNum + ": Missing columns, skipped.");
+                continue;
+            }
+            String studentId = parts[0].trim();
+            String courseCode = parts[1].trim();
+
+            Student student = result.students.get(studentId);
+            Course course = result.courses.get(courseCode);
+
+            if (student == null) {
+                result.warnings.add("attendance.csv line " + lineNum + ": Unknown student ID '" + studentId + "'.");
+                continue;
+            }
+            if (course == null) {
+                result.warnings.add("attendance.csv line " + lineNum + ": Unknown course code '" + courseCode + "'.");
+                continue;
+            }
+
+            student.addCourse(courseCode);
+            course.addStudent(studentId);
+        }
   }
 }
