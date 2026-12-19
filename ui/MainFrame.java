@@ -1,6 +1,6 @@
 package ui;
 
-import model.ExamSchedule;
+import model.*;
 import service.CSVImporter;
 import service.ConstraintManager;
 import service.ScheduleGenerator;
@@ -8,6 +8,10 @@ import service.ScheduleStorage;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 
 public class MainFrame extends JFrame {
     private final CSVImporter csvImporter = new CSVImporter();
@@ -178,15 +182,216 @@ public class MainFrame extends JFrame {
         panel.add(new JScrollPane(new JTable(dayTableModel)), BorderLayout.CENTER);
         return panel;
     }
-    private void handleImportCsv() {}
-    private void handleGenerateSchedule() {}
-    private void handleSaveSchedule() {}
-    private void handleLoadSchedule() {}
-    private void populateSelectorsFromData() {}
-    private void refreshAllViews() {}
-    private void refreshClassroomTable() {}
-    private void refreshStudentTable() {}
-    private void refreshCourseTable() {}
-    private void refreshDayTable() {}
-    private void showUserManual() {}
-}
+    private void handleImportCsv() {
+        JFileChooser chooser = new JFileChooser(".");
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        chooser.setDialogTitle("Select Folder Containing courses.csv, students.csv, classrooms.csv, attendance.csv");
+
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        File folder = chooser.getSelectedFile();
+        File coursesFile = new File(folder, "courses.csv");
+        File studentsFile = new File(folder, "students.csv");
+        File classroomsFile = new File(folder, "classrooms.csv");
+        File attendanceFile = new File(folder, "attendance.csv");
+
+        if (!coursesFile.exists() || !studentsFile.exists() || !classroomsFile.exists() || !attendanceFile.exists()) {
+            JOptionPane.showMessageDialog(this,
+                    "Missing one or more required CSV files in selected folder:\n" +
+                            "courses.csv, students.csv, classrooms.csv, attendance.csv",
+                    "CSV Import Error (FR 16)", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        try {
+            currentData = csvImporter.importAll(coursesFile, studentsFile, classroomsFile, attendanceFile);
+            populateSelectorsFromData();
+
+            if (currentData.hasErrorsOrWarnings()) {
+                JOptionPane.showMessageDialog(this,
+                        "Imported with warnings:\n" + String.join("\n", currentData.warnings),
+                        "CSV Validation Warnings (FR 16)", JOptionPane.WARNING_MESSAGE);
+            }
+
+            statusLabel.setText("Loaded " + currentData.courses.size() + " courses, "
+                    + currentData.students.size() + " students, "
+                    + currentData.classrooms.size() + " classrooms.");
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Failed to read CSV files: " + ex.getMessage(),
+                    "Import Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+    private void handleGenerateSchedule() {
+        if (currentData == null || currentData.courses.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Please import CSV data first.",
+                    "No Data", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        int totalDays = (Integer) daysSpinner.getValue();
+        int slotsPerDay = (Integer) slotsPerDaySpinner.getValue();
+        constraintManager.setEnforceNoConsecutiveSlots(noConsecutiveCheckBox.isSelected());
+
+        Set<Integer> blocked = new HashSet<>();
+        String rawBlocked = blockedDaysField.getText().trim();
+        if (!rawBlocked.isEmpty()) {
+            for (String token : rawBlocked.split(",")) {
+                try {
+                    blocked.add(Integer.parseInt(token.trim()));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        constraintManager.setBlockedDays(blocked);
+
+        try {
+            long start = System.currentTimeMillis();
+            currentSchedule = scheduleGenerator.generate(
+                    new ArrayList<>(currentData.courses.values()),
+                    new ArrayList<>(currentData.classrooms.values()),
+                    totalDays, slotsPerDay, constraintManager
+            );
+            long elapsed = System.currentTimeMillis() - start;
+
+            daySelector.removeAllItems();
+            for (int d = 1; d <= totalDays; d++) {
+                daySelector.addItem("Day " + d);
+            }
+            refreshAllViews();
+
+            statusLabel.setText(currentSchedule.getGenerationNote() + " (" + elapsed + " ms)");
+            if (currentSchedule.isRelaxedConstraintsUsed()) {
+                JOptionPane.showMessageDialog(this, currentSchedule.getGenerationNote(),
+                        "Constraint Relaxation Applied", JOptionPane.INFORMATION_MESSAGE);
+            }
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(),
+                    "Schedule Generation Failed", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+    private void handleSaveSchedule() {
+        if (currentSchedule == null) {
+            JOptionPane.showMessageDialog(this, "No generated schedule to save.",
+                    "Save Schedule", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        JFileChooser chooser = new JFileChooser(".");
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            try {
+                scheduleStorage.saveSchedule(currentSchedule, chooser.getSelectedFile());
+                statusLabel.setText("Schedule saved to " + chooser.getSelectedFile().getName());
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "Error saving schedule: " + ex.getMessage(),
+                        "Save Error", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+    private void handleLoadSchedule() {
+        JFileChooser chooser = new JFileChooser(".");
+        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            try {
+                currentSchedule = scheduleStorage.loadSchedule(chooser.getSelectedFile());
+                daySelector.removeAllItems();
+                for (int d = 1; d <= currentSchedule.getTotalDays(); d++) {
+                    daySelector.addItem("Day " + d);
+                }
+                refreshAllViews();
+                statusLabel.setText("Schedule loaded from " + chooser.getSelectedFile().getName());
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "Error loading schedule: " + ex.getMessage(),
+                        "Load Error", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+    private void populateSelectorsFromData() {
+        classroomSelector.removeAllItems();
+        for (Classroom c : currentData.classrooms.values()) {
+            classroomSelector.addItem(c.getRoomId());
+        }
+        studentSelector.removeAllItems();
+        for (Student s : currentData.students.values()) {
+            studentSelector.addItem(s.getStudentId() + " - " + s.getFullName());
+        }
+        courseSelector.removeAllItems();
+        for (Course c : currentData.courses.values()) {
+            courseSelector.addItem(c.getCourseCode());
+        }
+    }
+    private void refreshAllViews() {
+        refreshClassroomTable();
+        refreshStudentTable();
+        refreshCourseTable();
+        refreshDayTable();
+    }
+    private void refreshClassroomTable() {
+        classroomTableModel.setRowCount(0);
+        if (currentSchedule == null || classroomSelector.getSelectedItem() == null) return;
+        String roomId = classroomSelector.getSelectedItem().toString();
+        for (ExamAssignment a : currentSchedule.getAssignmentsByClassroom(roomId)) {
+            classroomTableModel.addRow(new Object[]{
+                    "Day " + a.getSlot().getDayIndex(),
+                    a.getSlot().getTimeLabel(),
+                    a.getCourse().getCourseCode(),
+                    a.getCourse().getCourseName(),
+                    a.getCourse().getEnrollmentCount()
+            });
+        }
+    }
+    private void refreshStudentTable() {
+        studentTableModel.setRowCount(0);
+        if (currentSchedule == null || studentSelector.getSelectedItem() == null) return;
+        String selected = studentSelector.getSelectedItem().toString();
+        String studentId = selected.split(" - ")[0].trim();
+        for (ExamAssignment a : currentSchedule.getAssignmentsByStudent(studentId)) {
+            studentTableModel.addRow(new Object[]{
+                    "Day " + a.getSlot().getDayIndex(),
+                    a.getSlot().getTimeLabel(),
+                    a.getCourse().getCourseCode(),
+                    a.getCourse().getCourseName(),
+                    a.getRoomForStudent(studentId)
+            });
+        }
+    }
+    private void refreshCourseTable() {
+        courseTableModel.setRowCount(0);
+        if (currentSchedule == null || courseSelector.getSelectedItem() == null) return;
+        String courseCode = courseSelector.getSelectedItem().toString();
+        ExamAssignment a = currentSchedule.getAssignmentByCourse(courseCode);
+        if (a != null) {
+            courseTableModel.addRow(new Object[]{
+                    a.getCourse().getCourseCode(),
+                    a.getCourse().getCourseName(),
+                    "Day " + a.getSlot().getDayIndex(),
+                    a.getSlot().getTimeLabel(),
+                    a.getClassroomNamesFormatted(),
+                    a.getCourse().getEnrollmentCount()
+            });
+        }
+    }
+    private void refreshDayTable() {
+        dayTableModel.setRowCount(0);
+        if (currentSchedule == null || daySelector.getSelectedItem() == null) return;
+        int day = daySelector.getSelectedIndex() + 1;
+        for (ExamAssignment a : currentSchedule.getAssignmentsByDay(day)) {
+            dayTableModel.addRow(new Object[]{
+                    a.getSlot().getTimeLabel(),
+                    a.getCourse().getCourseCode(),
+                    a.getCourse().getCourseName(),
+                    a.getClassroomNamesFormatted(),
+                    a.getCourse().getEnrollmentCount()
+            });
+        }
+    }
+    private void showUserManual() {
+        String manual = "EXAM SCHEDULING SYSTEM - USER MANUAL (NFR 1)\n\n"
+                + "1. Import CSV Data: Click 'Import / Re-import CSVs' and choose the directory containing\n"
+                + "   courses.csv, students.csv, classrooms.csv, and attendance.csv.\n"
+                + "2. Configure Period & Constraints: Set total exam days, daily slots, and optional blocked days.\n"
+                + "3. Generate Schedule: Click 'Generate Schedule'. Mandatory rules ensure no student has\n"
+                + "   overlapping exams, consecutive exams on the same day, or >2 exams per day.\n"
+                + "4. View Perspectives: Inspect the schedule by Classroom, Student, Course, or Day/Slot.\n"
+                + "5. Save & Load: Use File -> Save Schedule / Load Schedule to persist schedules on disk.";
+        JOptionPane.showMessageDialog(this, manual, "User Manual", JOptionPane.INFORMATION_MESSAGE);
+    }
+    }
