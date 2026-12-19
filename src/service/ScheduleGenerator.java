@@ -30,6 +30,23 @@ public class ScheduleGenerator {
     public ExamSchedule generate(List<Course> courses, List<Classroom> classrooms,
                                  int totalDays, int slotsPerDay,
                                  ConstraintManager constraintManager) {
+        int totalCampusCapacity = 0;
+        for (Classroom room : classrooms) {
+            totalCampusCapacity += room.getCapacity();
+        }
+        if (classrooms.isEmpty() || totalCampusCapacity <= 0) {
+            throw new IllegalStateException(
+                    "Insufficient classroom capacity: No valid classrooms are available.");
+        }
+        for (Course course : courses) {
+            int enrolled = course.getEnrollmentCount();
+            if (enrolled > totalCampusCapacity) {
+                throw new IllegalStateException(
+                        "Insufficient classroom capacity: Course " + course.getCourseCode()
+                                + " has " + enrolled + " students, exceeding total campus capacity ("
+                                + totalCampusCapacity + ").");
+            }
+        }
         List<ExamSlot> allowedSlots = buildAllowedSlots(totalDays, slotsPerDay, constraintManager);
         Set<Integer> activeDaysSet = new HashSet<>();
         for (ExamSlot slot : allowedSlots) {

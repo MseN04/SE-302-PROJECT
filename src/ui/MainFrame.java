@@ -357,6 +357,16 @@ public class MainFrame extends JFrame {
                 } catch (ExecutionException ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                     statusLabel.setText("Schedule generation failed (" + elapsed + " ms).");
+                    String msg = (cause.getMessage() != null) ? cause.getMessage() : "Unable to generate schedule.";
+                    if (msg.toLowerCase(java.util.Locale.ROOT).contains("capacity")) {
+                        JOptionPane.showMessageDialog(
+                                MainFrame.this,
+                                msg,
+                                "Schedule Generation Failed",
+                                JOptionPane.ERROR_MESSAGE
+                        );
+                        return;
+                    }
 
                     if (totalDays < 30) {
                         int choice = JOptionPane.showConfirmDialog(MainFrame.this,
