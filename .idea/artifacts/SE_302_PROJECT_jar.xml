@@ -1,0 +1,8 @@
+<component name="ArtifactManager">
+  <artifact type="jar" name="SE-302-PROJECT:jar">
+    <output-path>$PROJECT_DIR$/out/artifacts/SE_302_PROJECT_jar</output-path>
+    <root id="archive" name="SE-302-PROJECT.jar">
+      <element id="module-output" name="SE-302-PROJECT" />
+    </root>
+  </artifact>
+</component>
